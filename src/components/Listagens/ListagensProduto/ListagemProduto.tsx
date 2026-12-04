@@ -4,12 +4,16 @@ import ProdutoRequests from "../../../fetch/ProdutoRequests";
 import type { ProdutoDTO } from "../../../dto/ProdutoDTO";
 import { useNavigate } from "react-router-dom";
 import Navegacao from "../../../components/Navegacao/Navegacao";
+import Feedback from "../../../components/Feedback/Feedback";
+import { agruparTamanhosMilkshake, identificarTamanhoMilkshake, nomeMilkshake } from "../../../utils/Milkshake";
 
 function ListagemProdutos(): JSX.Element {
     const [produtos, setProdutos] = useState<ProdutoDTO[]>([]);
+    const [termoBusca, setTermoBusca] = useState('');
     const [currentPage, setCurrentPage] = useState(1);
     const rowsPerPage = 5;
     const navigate = useNavigate();
+    const [erro, setErro] = useState('');
 
     useEffect(() => {
         const buscarProdutos = async () => {
@@ -18,18 +22,39 @@ function ListagemProdutos(): JSX.Element {
                 setProdutos(Array.isArray(listaDeProdutos) ? listaDeProdutos : []);
             } catch (error) {
                 console.error(`Erro ao buscar produtos. ${error}`);
-                alert("Erro ao criar a listagem de produtos.");
+                setErro(error instanceof Error ? error.message : "Erro ao carregar produtos.");
             }
         }
 
         buscarProdutos();
     }, []);
 
+    const tamanhosMilkshake = agruparTamanhosMilkshake(produtos);
+    const produtosParaExibir = [
+        ...produtos.filter((produto) => identificarTamanhoMilkshake(produto.nomeProduto) === null),
+        ...tamanhosMilkshake.map((tamanho) => tamanho.produto)
+    ];
+
+    const produtosFiltrados = produtosParaExibir.filter((produto) => {
+        const textoBusca = termoBusca.trim().toLowerCase();
+        if (!textoBusca) return true;
+
+        const tamanhoMilkshake = tamanhosMilkshake.find((tamanho) => tamanho.produto.idProduto === produto.idProduto);
+        const campos = [
+            produto.idProduto,
+            tamanhoMilkshake ? nomeMilkshake(tamanhoMilkshake) : produto.nomeProduto,
+            produto.preco,
+            produto.disponibilidade
+        ];
+
+        return campos.some((campo) => String(campo ?? '').toLowerCase().includes(textoBusca));
+    });
+
     // Lógica de Paginação
-    const totalPages = Math.ceil(produtos.length / rowsPerPage);
+    const totalPages = Math.max(1, Math.ceil(produtosFiltrados.length / rowsPerPage));
     const indexOfLastRow = currentPage * rowsPerPage;
     const indexOfFirstRow = indexOfLastRow - rowsPerPage;
-    const currentProdutos = produtos.slice(indexOfFirstRow, indexOfLastRow);
+    const currentProdutos = produtosFiltrados.slice(indexOfFirstRow, indexOfLastRow);
 
     const paginate = (pageNumber: number) => setCurrentPage(pageNumber);
 
@@ -37,7 +62,7 @@ function ListagemProdutos(): JSX.Element {
         if (!window.confirm('Deseja realmente excluir este produto?')) return;
         const resultado = await ProdutoRequests.deletarProduto(idProduto);
         if (!resultado.sucesso) {
-            alert(resultado.mensagem);
+            setErro(resultado.mensagem ?? 'Não foi possível excluir o produto.');
             return;
         }
         setProdutos((listaAtual) => listaAtual.filter((produto) => produto.idProduto !== idProduto));
@@ -48,14 +73,30 @@ function ListagemProdutos(): JSX.Element {
     <Navegacao />
 
     <main className="bg-gray-200 flex-1 flex flex-col px-4 sm:px-6 md:px-10 py-6 md:py-10 overflow-hidden"> {/* overflow-hidden no main para conter o scroll interno */}
-            <div className="w-full max-w-7xl mx-auto flex flex-col sm:flex-row items-center gap-4 mb-6 md:mb-8 flex-shrink-0">
-                <h1 className="flex-1 text-xl sm:text-2xl md:text-3xl text-center sm:text-left font-bold text-slate-800">Produtos</h1>
-                <a href="/cadastro/produto" className="w-full sm:w-auto px-4 py-2 md:px-6 md:py-3 text-sm md:text-base bg-slate-700 rounded-md text-center text-white font-bold flex items-center justify-center hover:cursor-pointer hover:bg-slate-600 transition-all shadow-md hover:shadow-lg active:scale-95">
-                    Novo Produto
+            <div className="lista-page-header">
+                <div>
+                    <span className="lista-page-kicker">Catálogo da loja</span>
+                    <h1>Produtos</h1>
+                </div>
+                <a href="/cadastro/produto" className="novo-registro-button">
+                    <i className="pi pi-plus" aria-hidden="true"></i>
+                    <span>Novo Produto</span>
                 </a>
             </div>
+            {erro && <div className="w-full max-w-7xl mx-auto"><Feedback tipo="erro">{erro}</Feedback></div>}
 
-            <input type="text" name="busca-produto" id="busca-produto" placeholder="Buscar produto" className="w-full max-w-6xl mx-auto p-3 md:p-2 md:mb-4 border-b-2 border-slate-700 rounded-sm" />
+            <input
+                type="text"
+                value={termoBusca}
+                onChange={(event) => {
+                    setTermoBusca(event.target.value);
+                    setCurrentPage(1);
+                }}
+                name="busca-produto"
+                id="busca-produto"
+                placeholder="Buscar produto"
+                className="w-full max-w-6xl mx-auto p-3 md:p-2 md:mb-4 border-b-2 border-slate-700 rounded-sm"
+            />
 
             <div className="w-full max-w-7xl mx-auto flex-1 flex flex-col min-h-0 bg-white rounded-xl shadow-xl border border-slate-300 overflow-hidden">
                 <div className="flex-1 overflow-auto overscroll-none">
@@ -74,8 +115,8 @@ function ListagemProdutos(): JSX.Element {
                                 currentProdutos.map((produto) => (
                                     <tr className="text-center md:text-left transition-colors hover:bg-slate-50 group" key={produto.idProduto}>
                                         <td className="p-3 md:p-4 hidden md:table-cell text-slate-500">{produto.idProduto}</td>
-                                        <td className="p-3 md:p-4 hidden sm:table-cell text-slate-600">{produto.nomeProduto}</td>
-                                        <td className="p-3 md:p-4 hidden sm:table-cell text-slate-600">{produto.preco}</td>
+                                        <td className="p-3 md:p-4 hidden sm:table-cell text-slate-600">{(() => { const tamanho = tamanhosMilkshake.find((item) => item.produto.idProduto === produto.idProduto); return tamanho ? nomeMilkshake(tamanho) : produto.nomeProduto; })()}</td>
+                                        <td className="p-3 md:p-4 hidden sm:table-cell text-slate-600">{tamanhosMilkshake.find((item) => item.produto.idProduto === produto.idProduto)?.preco ?? produto.preco}</td>
                                         <td className="p-3 md:p-4 hidden sm:table-cell text-slate-600">{produto.disponibilidade}</td>
 
                                         <td className="p-2 md:p-4">
@@ -108,7 +149,7 @@ function ListagemProdutos(): JSX.Element {
                     <div className="hidden sm:flex-1 sm:flex sm:items-center sm:justify-between">
                         <div>
                             <p className="text-sm text-slate-700">
-                                Mostrando <span className="font-semibold">{indexOfFirstRow + 1}</span> até <span className="font-semibold">{Math.min(indexOfLastRow, produtos.length)}</span> de <span className="font-semibold">{produtos.length}</span> resultados
+                                Mostrando <span className="font-semibold">{produtosFiltrados.length === 0 ? 0 : indexOfFirstRow + 1}</span> até <span className="font-semibold">{Math.min(indexOfLastRow, produtosFiltrados.length)}</span> de <span className="font-semibold">{produtosFiltrados.length}</span> resultados
                             </p>
                         </div>
                         <div>

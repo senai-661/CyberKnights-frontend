@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import ProdutoRequests from '../../../fetch/ProdutoRequests';
+import Feedback from '../../Feedback/Feedback';
 
 function FormProduto() {
     const navigate = useNavigate();
@@ -9,7 +10,11 @@ function FormProduto() {
         nomeProduto: '',
         preco: '',
         disponibilidade: '',
+        ingredientes: '',
     });
+    const [adicionais, setAdicionais] = useState([{ nome: '', preco: '' }]);
+    const [feedback, setFeedback] = useState<{ tipo: 'sucesso' | 'erro'; texto: string } | null>(null);
+    const [enviando, setEnviando] = useState(false);
 
     const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         const { name, value } = e.target;
@@ -18,19 +23,41 @@ function FormProduto() {
 
     const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
         e.preventDefault();
+        setFeedback(null);
 
         const dadosProduto = {
-            nomeProduto: formData.nomeProduto,
+            nomeProduto: formData.nomeProduto.trim(),
             preco: Number(formData.preco),
-            disponibilidade: formData.disponibilidade
+            disponibilidade: formData.disponibilidade.trim(),
+            ingredientes: formData.ingredientes.split(/[,;\n]/).map((item) => item.trim()).filter(Boolean),
+            adicionais: adicionais.filter((item) => item.nome.trim()).map((item) => ({ nome: item.nome.trim(), preco: Number(item.preco) }))
         };
 
-        const resposta = await ProdutoRequests.enviarFormularioProduto(dadosProduto);
+        if (adicionais.some((item) => item.nome.trim() && (!item.preco || !Number.isFinite(Number(item.preco)) || Number(item.preco) < 0))) {
+            setFeedback({ tipo: 'erro', texto: 'Informe um preço válido para cada adicional.' });
+            return;
+        }
 
-        if (resposta) {
-            alert("Produto cadastrado com sucesso");
+        const produtos = await ProdutoRequests.obterListaDeProdutos();
+        const produtoDuplicado = produtos.some((produto) =>
+            produto.nomeProduto.trim().toLocaleLowerCase() === dadosProduto.nomeProduto.toLocaleLowerCase()
+            && Number(produto.preco) === dadosProduto.preco
+            && produto.disponibilidade.trim().toLocaleLowerCase() === dadosProduto.disponibilidade.toLocaleLowerCase()
+        );
+
+        if (produtoDuplicado) {
+            setFeedback({ tipo: 'erro', texto: 'Este produto já está cadastrado com os mesmos dados.' });
+            return;
+        }
+
+        setEnviando(true);
+        const resposta = await ProdutoRequests.enviarFormularioProduto(dadosProduto);
+        setEnviando(false);
+
+        if (resposta.sucesso) {
+            setFeedback({ tipo: 'sucesso', texto: 'Produto cadastrado com sucesso.' });
         } else {
-            alert("Erro ao cadastrar produto");
+            setFeedback({ tipo: 'erro', texto: resposta.mensagem ?? 'Não foi possível cadastrar o produto.' });
         }
     };
 
@@ -42,6 +69,7 @@ function FormProduto() {
                     onSubmit={handleSubmit}
                     className="produto-form bg-white shadow-2xl rounded-2xl p-6 sm:p-10 border border-slate-200"
                 >
+                    {feedback && <Feedback tipo={feedback.tipo}>{feedback.texto}</Feedback>}
                     <h1 className="entity-heading text-3xl sm:text-4xl md:text-5xl text-center font-bold text-slate-800 mb-8 sm:mb-12">
                         <i className="pi pi-box"></i> Cadastro de <span>Produto</span>
                     </h1>
@@ -117,13 +145,33 @@ function FormProduto() {
 
                         </div>
 
+                        <div className="product-customization-fields">
+                            <div>
+                                <label htmlFor="ingredientesProduto">Ingredientes incluídos</label>
+                                <textarea id="ingredientesProduto" value={formData.ingredientes} onChange={(event) => setFormData((anterior) => ({ ...anterior, ingredientes: event.target.value }))} placeholder="Ex.: pão, hambúrguer, queijo, alface, tomate" rows={3} />
+                                <small>Separe os ingredientes por vírgula. O cliente poderá pedir para retirar algum.</small>
+                            </div>
+
+                            <div className="product-extras-editor">
+                                <div className="product-extras-heading"><div><label>Adicionais disponíveis</label><small>Cadastre cada extra e seu preço.</small></div>
+                                    <button type="button" onClick={() => setAdicionais((anteriores) => [...anteriores, { nome: '', preco: '' }])}>+ Adicionar opção</button>
+                                </div>
+                                {adicionais.map((adicional, index) => <div className="product-extra-edit-row" key={index}>
+                                    <input aria-label={`Nome do adicional ${index + 1}`} value={adicional.nome} onChange={(event) => setAdicionais((anteriores) => anteriores.map((item, itemIndex) => itemIndex === index ? { ...item, nome: event.target.value } : item))} placeholder="Ex.: bacon extra" />
+                                    <div className="product-extra-price"><span>R$</span><input aria-label={`Preço do adicional ${index + 1}`} type="number" min="0" step="0.01" value={adicional.preco} onChange={(event) => setAdicionais((anteriores) => anteriores.map((item, itemIndex) => itemIndex === index ? { ...item, preco: event.target.value } : item))} placeholder="0,00" required={Boolean(adicional.nome.trim())} /></div>
+                                    {adicionais.length > 1 && <button type="button" aria-label={`Remover adicional ${index + 1}`} onClick={() => setAdicionais((anteriores) => anteriores.filter((_, itemIndex) => itemIndex !== index))}>×</button>}
+                                </div>)}
+                            </div>
+                        </div>
+
                     </div>
 
                     <div className="produto-actions mt-10 sm:mt-14 space-y-4">
 
                         <input
                             type="submit"
-                            value="CADASTRAR PRODUTO"
+                            value={enviando ? 'CADASTRANDO...' : 'CADASTRAR PRODUTO'}
+                            disabled={enviando}
                             className="w-full bg-slate-800 text-white py-4 rounded-xl font-bold text-lg cursor-pointer hover:bg-slate-700 shadow-lg hover:shadow-xl transition-all active:scale-[0.98]"
                         />
 
